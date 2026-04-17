@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>IPTV PRO - Player 4K</title>
+    <!-- Ícones -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #e50914; /* Netflix Red */
+            --bg: #141414;
+            --text: #ffffff;
+            --gray: #b3b3b3;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+        
+        body { background-color: var(--bg); color: var(--text); overflow-x: hidden; }
+
+        /* --- TELA DE LOADING (FAKE) --- */
+        #loading-screen {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: black; z-index: 9999; display: flex; flex-direction: column;
+            justify-content: center; align-items: center; text-align: center;
+        }
+        .spinner {
+            width: 50px; height: 50px; border: 5px solid #333;
+            border-top: 5px solid var(--primary); border-radius: 50%;
+            animation: spin 1s linear infinite; margin-bottom: 20px;
+        }
+        .loading-text { font-size: 14px; color: var(--gray); animation: pulse 1.5s infinite; }
+
+        /* --- HEADER --- */
+        header {
+            position: fixed; top: 0; width: 100%; padding: 20px;
+            background: linear-gradient(to bottom, rgba(0,0,0,0.9), transparent);
+            z-index: 100; display: flex; justify-content: space-between; align-items: center;
+        }
+        .logo { font-size: 24px; font-weight: bold; color: var(--primary); text-transform: uppercase; letter-spacing: 2px; }
+        .user-status { font-size: 12px; background: rgba(255,255,255,0.1); padding: 5px 10px; border-radius: 4px; display: flex; align-items: center; gap: 5px; }
+        .status-dot { width: 8px; height: 8px; background-color: #00ff00; border-radius: 50%; box-shadow: 0 0 5px #00ff00; }
+
+        /* --- PLAYER PRINCIPAL --- */
+        #main-player-container {
+            margin-top: 60px; height: calc(100vh - 60px); width: 100%; position: relative;
+            display: flex; justify-content: center; align-items: center; background: #000;
+        }
+        video { width: 100%; max-height: 50vh; object-fit: contain; box-shadow: 0 0 20px rgba(229, 9, 20, 0.3); border-radius: 8px; margin-bottom: 10px;}
+        
+        /* --- BARRA DE NAVEGAÇÃO INFERIOR --- */
+        .nav-bar {
+            position: fixed; bottom: 0; width: 100%; background: #1a1a1a;
+            padding: 15px; display: flex; justify-content: space-around;
+            border-top: 1px solid #333; z-index: 100;
+        }
+        .nav-item { text-align: center; color: var(--gray); font-size: 12px; cursor: pointer; transition: 0.3s; }
+        .nav-item.active { color: var(--primary); }
+        .nav-item i { font-size: 20px; margin-bottom: 4px; display: block; }
+
+        /* --- LISTA DE VIDEOS (GRID) --- */
+        #content-grid {
+            position: fixed; bottom: 60px; left: 0; width: 100%; height: calc(100% - 120px);
+            background: var(--bg); overflow-y: auto; padding: 20px;
+            display: none; /* Escondido por padrão */
+        }
+        .section-title { margin-bottom: 15px; font-size: 18px; font-weight: bold; color: #fff; }
+        .video-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; }
+        
+        .video-card { cursor: pointer; position: relative; border-radius: 4px; overflow: hidden; aspect-ratio: 2/3; transition: transform 0.2s; }
+        .video-card img { width: 100%; height: 100%; object-fit: cover; }
+        .video-card:hover { transform: scale(1.05); }
+        .card-info { position: absolute; bottom: 0; left: 0; width: 100%; padding: 10px; background: linear-gradient(to top, black, transparent); }
+        .card-title { font-size: 12px; color: #fff; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .quality-badge { position: absolute; top: 5px; right: 5px; background: var(--primary); color: white; font-size: 10px; padding: 2px 5px; border-radius: 3px; font-weight: bold; }
+
+        /* --- TELA DE BLOQUEIO (PAGAMENTO) --- */
+        #payment-modal {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.95); z-index: 2000; display: none;
+            flex-direction: column; justify-content: center; align-items: center; padding: 30px; text-align: center;
+        }
+        .modal-icon { font-size: 60px; color: var(--primary); margin-bottom: 20px; animation: pulse 2s infinite; }
+        .modal-title { font-size: 24px; font-weight: bold; margin-bottom: 10px; }
+        .modal-desc { font-size: 14px; color: #ccc; margin-bottom: 30px; line-height: 1.5; }
+        .price-tag { font-size: 32px; font-weight: bold; color: #fff; margin-bottom: 20px; }
+        .btn-pay {
+            background: var(--primary); color: white; border: none; padding: 15px 40px;
+            font-size: 18px; border-radius: 5px; cursor: pointer; width: 100%; max-width: 300px;
+            font-weight: bold; box-shadow: 0 4px 15px rgba(229, 9, 20, 0.4);
+        }
+        .btn-close { margin-top: 15px; background: transparent; border: 1px solid #fff; color: #fff; padding: 8px 20px; border-radius: 20px; cursor: pointer; font-size: 12px; }
+
+        /* Animações */
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        @keyframes pulse { 0% { opacity: 0.5; } 50% { opacity: 1; } 100% { opacity: 0.5; } }
+
+    </style>
+</head>
+<body>
+
+    <!-- LOADING FAKE -->
+    <div id="loading-screen">
+        <div class="spinner"></div>
+        <div class="loading-text" id="loading-text">Conectando ao Servidor BR-01...</div>
+    </div>
+
+    <!-- HEADER -->
+    <header>
+        <div class="logo">IPTV PRO</div>
+        <div class="user-status">
+            <div class="status-dot"></div> VIP PLATINUM
+        </div>
+    </header>
+
+    <!-- PLAYER PRINCIPAL (Tela Inicial) -->
+    <div id="main-player-container">
+        <!-- Vídeo Exemplo: Avatar 2 ou Trailer -->
+        <video id="hero-video" loop muted playsinline>
+            <source src="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4" type="video/mp4">
+            Seu navegador não suporta vídeo.
+        </video>
+        
+        <!-- Título sobreposto -->
+        <div style="position: absolute; bottom: 20px; left: 20px;">
+            <h1 style="font-size: 32px; text-shadow: 2px 2px 4px #000;">Avatar: O Caminho da Água</h1>
+            <p style="color: #ccc; font-size: 14px;">Aguardando sinal do servidor...</p>
+        </div>
+    </div>
+
+    <!-- LISTA DE VÍDEOS (Escondida inicialmente) -->
+    <div id="content-grid">
+        <div class="section-title">🔥 Tendências Agora</div>
+        <div class="video-grid" id="trending-list">
+            <!-- Os cards serão gerados via JS -->
+        </div>
+        
+        <br><br>
+        <div class="section-title">🎬 Filmes em Alta (4K)</div>
+        <div class="video-grid" id="movies-list">
+            <!-- Os cards serão gerados via JS -->
+        </div>
+    </div>
+
+    <!-- NAVEGAÇÃO INFERIOR -->
+    <nav class="nav-bar">
+        <div class="nav-item active" onclick="switchTab('home')">
+            <i class="fas fa-home"></i>Início
+        </div>
+        <div class="nav-item" onclick="switchTab('live')">
+            <i class="fas fa-tv"></i>Ao Vivo
+        </div>
+        <div class="nav-item" onclick="switchTab('series')">
+            <i class="fas fa-film"></i>Filmes
+        </div>
+    </nav>
+
+    <!-- MODAL DE PAGAMENTO -->
+    <div id="payment-modal">
+        <div class="modal-icon"><i class="fas fa-lock"></i></div>
+        <div class="modal-title">Conteúdo Exclusivo</div>
+        <div class="modal-desc">
+            Este canal pertence ao pacote <b>GOLD VIP</b>.<br>
+            Para liberar o acesso irrestrito e desbloquear 4K:
+        </div>
+        <div class="price-tag">R$ 19,90 <span style="font-size:16px; color:#ccc;">/mês</span></div>
+        <button class="btn-pay" onclick="payNow()">ASSINAR AGORA</button>
+        <button class="btn-close" onclick="closeModal()">Pausar (20s)</button>
+    </div>
+
+    <script>
+        // --- CONFIGURAÇÃO DO LOADING FAKE ---
+        const loadingScreen = document.getElementById('loading-screen');
+        const loadingText = document.getElementById('loading-text');
+        const texts = [
+            "Verificando licença VIP...",
+            "Baixando buffer de segurança...",
+            "Conectando ao servidor BR-01...",
+            "Descriptografando sinal..."
+        ];
+
+        let textIndex = 0;
+        
+        // Simula texto mudando durante o loading
+        const interval = setInterval(() => {
+            if(textIndex < texts.length) {
+                loadingText.innerText = texts[textIndex];
+                textIndex++;
+            }
+        }, 600);
+
+        // Remove o loading após 3.5 segundos
+        setTimeout(() => {
+            clearInterval(interval);
+            loadingScreen.style.opacity = '0';
+            setTimeout(() => {
+                loadingScreen.style.display = 'none';
+                // Toca o vídeo principal automaticamente (com som)
+                document.getElementById('hero-video').play();
+            }, 500);
+        }, 3500);
+
+        // --- NAVEGAÇÃO E LISTAS ---
+        function switchTab(tabName) {
+            const grid = document.getElementById('content-grid');
+            const playerContainer = document.getElementById('main-player-container');
+            
+            if (tabName === 'home') {
+                grid.style.display = 'none';
+                playerContainer.style.display = 'flex';
+            } else {
+                // Abre a lista de vídeos
+                grid.style.display = 'block';
+                playerContainer.style.display = 'none';
+                
+                // Scroll para o topo da lista
+                setTimeout(() => window.scrollTo({top: 0, behavior: 'smooth'}), 100);
+            }
+
+            // Atualiza cor do menu
+            document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+            event.currentTarget.classList.add('active');
+        }
+
+        // --- GERAR CARDS DE VÍDEOS (FAKE) ---
+        const titles = ["Série A: Flamengo vs Palmeiras", "A Casa de Papel - Temporada 5", "Game of Thrones S01E01", "NBA Playoffs Ao Vivo"];
+        
+        function generateCards() {
+            const trendingList = document.getElementById('trending-list');
+            
+            titles.forEach((title, index) => {
+                const card = document.createElement('div');
+                card.className = 'video-card';
+                // Imagem aleatória da Unsplash para parecer real
+                card.innerHTML = `
+                    <img src="https://source.unsplash.com/random/300x450?movie&sig=${index}" alt="${title}">
+                    <div class="quality-badge">4K</div>
+                    <div class="card-info">
+                        <div class="card-title">${title}</div>
+                    </div>
+                `;
+                
+                // Ao clicar, abre o modal de pagamento
+                card.onclick = () => openModal();
+                
+                trendingList.appendChild(card);
+            });
+        }
+
+        generateCards();
+
+        // --- LÓGICA DO MODAL (PAGAMENTO) ---
+        const modal = document.getElementById('payment-modal');
+        let playTimer;
+
+        function openModal() {
+            modal.style.display = 'flex';
+            
+            // Efeito sonoro de "Lock" (opcional, visual aqui)
+            if(navigator.vibrate) navigator.vibrate([200, 100, 200]);
+        }
+
+        function closeModal() {
+            modal.style.display = 'none';
+        }
+
+        function payNow() {
+            // Simula pagamento
+            const btn = document.querySelector('.btn-pay');
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Processando...';
+            
+            setTimeout(() => {
+                alert("Redirecionando para Pagamento R$ 19,90");
+                btn.innerHTML = 'ASSINAR AGORA';
+                // Aqui você colocaria o link do seu WhatsApp ou Checkout
+                window.location.href = "https://wa.me/75982450210text=Quero%20o%20Plano%20Gold%20de%20R$19,90"; 
+            }, 1500);
+        }
+
+    </script>
+</body>
+</html>
